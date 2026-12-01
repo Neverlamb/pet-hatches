@@ -13,6 +13,8 @@ import json
 import os
 import re
 import sys
+import time
+import urllib.error
 import urllib.request
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
@@ -40,8 +42,14 @@ def _api_direct(query):
     req = urllib.request.Request(f"{API}?{query}", headers={
         "User-Agent": BROWSER_UA, "Referer": "https://petsuniverse.org/hatches",
         "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return json.load(r)
+    for attempt in range(4):  # the site answers 429 "slow down" when asked a lot: wait, then ask again
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or attempt == 3:
+                raise
+            time.sleep(4 * (attempt + 1))
 
 
 def _api_browser(queries):
@@ -58,6 +66,15 @@ def _api_browser(queries):
 
 def fetch():
     """Returns (hatches, value_items)."""
+    if any(q.startswith(hatch.CLAN_PREFIX) for q in hatch.QUERIES):  # clan mode: through the same feed filter
+        got = {}
+        for w in hatch.QUERIES:
+            for x in hatch.feed(w):
+                got.setdefault(log_key(x), x)
+        v = _api_direct("r=values")
+        if not v.get("ok"):
+            raise RuntimeError("API not ok: values")
+        return sorted(got.values(), key=lambda x: -(x.get("at") or 0)), v.get("items") or []
     qs = [f"r=hatches&limit={LIMIT}&kind=pets&q={quote(q)}" for q in hatch.QUERIES] + ["r=values"]
     try:
         res = [_api_direct(q) for q in qs]
@@ -133,10 +150,21 @@ def deep_fetch(since):
 
     lg = load_log() or {"accounts": []}
     accts = set(lg.get("accounts", []))
-    for extra in [f"q={quote(w)}" + (f"&pet={quote(p)}" if p else "") for w in hatch.QUERIES for p in ("",) + PETS_SPLIT]:
-        lst = q(extra)
-        got += lst
-        accts |= {h["name"] for h in lst if h.get("name")}
+    for w in hatch.QUERIES:
+        for p in ("",) + PETS_SPLIT:
+            lst = hatch.feed(w, p)
+            got += lst
+            accts |= {h["name"] for h in lst if h.get("name")}
+    if hatch.CLAN:  # every member by name (the feed alone only reaches back ~30 minutes); a name search
+        uids = hatch._CLAN["uids"]  # also matches longer names, so keep only the clan's own players
+        for n in hatch.clan_names():
+            raw = q(f"q={quote(n)}")
+            got += [h for h in raw if h.get("uid") in uids]
+            if full(raw):
+                for p in PETS_SPLIT:
+                    r2 = q(f"q={quote(n)}&pet={quote(p)}")
+                    got += [h for h in r2 if h.get("uid") in uids]
+                    complete = complete and not full(r2)
     for a in sorted(accts):
         lst = q(f"q={quote(a)}")
         got += lst
@@ -155,11 +183,12 @@ def log_feed():
     lg = load_log() or {"hatches": {}, "accounts": [], "since": None, "last_ok": None, "gaps": []}
     lst, oldest, full = [], 0, False
     for w in hatch.QUERIES:  # each search on its own: the 60 limit applies per search
-        one = _api_direct(f"r=hatches&limit={LIMIT}&kind=pets&q={quote(w)}").get("list") or []
+        one = hatch.feed(w)
         lst += one
-        if len(one) >= LIMIT:  # this search is full: how far back it reaches decides the gap check
+        clan_q = w.startswith(hatch.CLAN_PREFIX)  # the clan "search" is filtered from the whole feed
+        if (hatch.LAST_RAW["n"] if clan_q else len(one)) >= LIMIT:  # full: how far back it reaches decides the gap check
             full = True
-            oldest = max(oldest, min(h.get("at", now) for h in one))
+            oldest = max(oldest, hatch.LAST_RAW["oldest"] if clan_q else min(h.get("at", now) for h in one))
     if not full:
         oldest = min((h.get("at", now) for h in lst), default=now)
     if lg.get("since") is None:  # first start (no saved log): rebuild from yesterday 00:00 with a deep search

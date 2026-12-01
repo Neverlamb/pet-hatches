@@ -36,6 +36,7 @@ jobs:
     timeout-minutes: 355
     env:
       STOP_AT: ""
+      HATCH_CLAN: ""   # optional: a clan's name or tag, to track EVERY member's hatches (read from the clan's page on the site)
     steps:
       - uses: actions/checkout@v4
       - name: Check stop time

@@ -20,6 +20,7 @@
 
 | Date | Update |
 |---|---|
+| **2 Dec 2026** | 🛡️ **Track a whole clan:** set `HATCH_CLAN` to a clan's name or tag and every hatch by any member gets an alert, and lands in the daily recap. The member names are read from the clan's page on the site. Works next to `HATCH_QUERY` |
 | **27 Nov 2026** | 👥 **A second tracker for another person** (`friend.yml`): their own searches, their own @ping on every hatch and on their daily recap, separate from the main one. `HATCH_QUERY` can now hold several searches split by `\|`, e.g. `NameA\|NameB` |
 | **27 Nov 2026** | 🤖 **Want your own?** Send the repo link to any AI chatbot and ask it to set it up: there's now a step-by-step guide written for it |
 | **27 Nov 2026** | 📅 The daily recap now counts **every** hatch of the day, however many there are (it used to stop at the site's newest 60) |
@@ -110,6 +111,18 @@ flowchart LR
 
 4. *Actions → tracker-runner → Run workflow*. The first run quietly remembers your existing hatches and posts **"Hatch tracker is running"**.
 
+### 🛡️ Track a whole clan
+
+Instead of (or next to) your own search words, you can follow **every member of a clan**. In `.github/workflows/hatches.yml`, put the clan's **name or tag** (as shown on the site's Clans page) into the settings block:
+
+```yaml
+HATCH_CLAN: "MyClan"
+```
+
+The member names come from the clan's page on the site, so there's nothing to type in, and new members are picked up on their own. Every rare hatch by any member gets a card, and the daily recap lists them all. With `HATCH_CLAN` set you can leave the `HATCH_QUERY` secret empty.
+
+*Good to know:* the site sometimes shows no member list for a clan. The tracker then keeps using the last list it saw (a clan it has never seen is skipped until the list is back). For a very busy clan, at most the newest few hatches per minute are announced.
+
 ### 🧪 Test it
 
 Run the workflow with **preview** ticked to get a sample alert right away.
@@ -150,8 +163,8 @@ Every minute a GitHub Actions job checks https://petsuniverse.org/hatches for my
 
 WHAT I NEED FROM YOU
 Help me set up my own copy, step by step. I am not technical and may be on a phone.
-1. Ask me these, ONE question at a time: (a) my search word(s): what I type in the search box on the hatches page so that ONLY my accounts show up (a username, a display name or a shared part); if I need several searches, they are written with a | between them, like NameA|NameB; (b) optional: my Discord user ID if I want an @ping (Discord, Settings, Advanced, turn on Developer Mode, then right-click my name, Copy User ID); (c) optional: whether a second person should get their own tracker with their own search words and their own ping.
-2. Then tell me the secrets to create. Main tracker: HATCH_QUERY (my search words), DISCORD_WEBHOOK_URL, and optionally DISCORD_USER_ID. Second person (optional): FRIEND_HATCH_QUERY and FRIEND_DISCORD_USER_ID (it posts to the same webhook). If I don't want a second person, I must delete the file .github/workflows/friend.yml (and data/seen_hatches_friend.json and data/recap_state_friend.json), otherwise it keeps failing.
+1. Ask me these, ONE question at a time: (a) my search word(s): what I type in the search box on the hatches page so that ONLY my accounts show up (a username, a display name or a shared part); if I need several searches, they are written with a | between them, like NameA|NameB; (b) optional: my Discord user ID if I want an @ping (Discord, Settings, Advanced, turn on Developer Mode, then right-click my name, Copy User ID); (c) optional: the name or tag of a CLAN, if I want every hatch by every member of that clan tracked (the member names are read from the clan's page on the site, I don't have to type them); (d) optional: whether a second person should get their own tracker with their own search words and their own ping.
+2. Then tell me the secrets to create. Main tracker: HATCH_QUERY (my search words; may stay empty if I only track a clan), DISCORD_WEBHOOK_URL, and optionally DISCORD_USER_ID. For a clan, HATCH_CLAN in the settings block of .github/workflows/hatches.yml is set to the clan's name or tag in quotes (a clan is public information, no secret needed). Second person (optional): FRIEND_HATCH_QUERY and FRIEND_DISCORD_USER_ID (it posts to the same webhook). If I don't want a second person, I must delete the file .github/workflows/friend.yml (and data/seen_hatches_friend.json and data/recap_state_friend.json), otherwise it keeps failing.
 3. Walk me through, one step at a time, waiting for me to say "done": make a free GitHub account; Fork the repo (keep it PUBLIC); in my fork delete data/seen_hatches.json and data/recap_state.json (three dots menu, Delete file, Commit changes) so the tracker doesn't inherit someone else's memory; create a Discord webhook (Channel settings, Integrations, Webhooks, New Webhook, Copy Webhook URL); add the secrets under Settings, Secrets and variables, Actions, New repository secret, with exactly those names; open the Actions tab, enable workflows, then Actions, tracker-runner, Run workflow. Within about 3 minutes Discord should say the tracker is running. To test, run it with "preview" ticked for a sample card, or "recap" ticked for a recap of the last 24 hours.
 
 RULES
@@ -171,9 +184,10 @@ MY REQUEST:
 **What this is:** a Pets Universe (Roblox) hatch tracker. Every minute it checks https://petsuniverse.org/hatches for the user's accounts and posts each rare hatch to their Discord as a picture card, plus a daily recap card at 00:00. It runs for free on GitHub Actions in the user's own copy of this repo.
 
 **Ask the user:**
-1. **Their search word.** Have them open https://petsuniverse.org/hatches and type a word in the search box (a username, a display name, or a part that all their accounts share). It's right when the list shows **only their** accounts' hatches. This becomes `HATCH_QUERY`.
+1. **Their search word** (skip it if they only want a clan). Have them open https://petsuniverse.org/hatches and type a word in the search box (a username, a display name, or a part that all their accounts share). It's right when the list shows **only their** accounts' hatches. This becomes `HATCH_QUERY`.
 2. **A Discord channel** where the alerts should go (they'll make a webhook for it).
 3. *(optional)* **Their Discord user ID**, if they want an @ping on every hatch. Discord → Settings → Advanced → turn on **Developer Mode**, then right-click their own name → **Copy User ID**.
+4. *(optional)* **A clan to track.** If they want every hatch by every member of a clan, ask for the clan's **name or tag** exactly as on https://petsuniverse.org/clans. This becomes `HATCH_CLAN`: edit `.github/workflows/hatches.yml` (pencil icon) and set `HATCH_CLAN: "TheirClan"` in the settings block. With a clan, the `HATCH_QUERY` secret can be left out.
 
 **How to guide the user (they are usually not technical, often on a phone):**
 - Go **one step at a time**. Give the exact button names and wait for them to confirm before moving on.
@@ -193,7 +207,7 @@ MY REQUEST:
    | Secret name | Value | Needed? |
    |---|---|---|
    | `DISCORD_WEBHOOK_URL` | the webhook URL | **yes** |
-   | `HATCH_QUERY` | the search word from question 1 | **yes** |
+   | `HATCH_QUERY` | the search word from question 1 | **yes** (not needed if they only track a clan) |
    | `DISCORD_USER_ID` | their Discord user ID | optional (for the @ping) |
 
    Other secrets you may see mentioned in the workflow (`FLOWER_WEBHOOK_URL`, `HATCH_LOG_SEED`) are **not needed**. Leave them out.

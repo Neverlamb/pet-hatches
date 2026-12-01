@@ -9,6 +9,8 @@ Env:
   HATCH_QUERY          search text (what you type in the page search box); several with | ("Aeranir|Arawn")   [required]
   DISCORD_WEBHOOK_URL  Discord webhook (or HATCH_WEBHOOK_URL to use another) [required]
   DISCORD_USER_ID      your Discord user id, used for the @ping              [optional]
+  HATCH_CLAN           a clan's name or tag: track EVERY member of that clan  [optional, instead of or
+                       next to HATCH_QUERY]. The member names come from the clan's page on the site.
 """
 import base64
 import json
@@ -26,6 +28,13 @@ from urllib.parse import quote, urljoin
 BASE = "https://petsuniverse.org"
 QUERY = os.environ.get("HATCH_QUERY", "").strip()
 QUERIES = [q.strip() for q in QUERY.split("|") if q.strip()]  # several searches: "Aeranir|Arawn"
+CLAN = os.environ.get("HATCH_CLAN", "").strip()  # a whole clan: every member's hatches
+CLAN_PREFIX = "clan:"
+if CLAN:
+    QUERIES = [CLAN_PREFIX + CLAN] + QUERIES  # the clan is one more "search"
+LAST_RAW = {"n": 0, "oldest": 0}  # the unfiltered feed of the last clan check (how far back it reaches)
+_CLAN = {"uids": set(), "names": [], "at": 0.0}
+API_RECS = {}  # (pet, serial) -> the site's hatch record, for clan hatches (odds, luck, icon)
 WEBHOOK = os.environ.get("HATCH_WEBHOOK_URL") or os.environ.get("DISCORD_WEBHOOK_URL", "")
 USER_ID = os.environ.get("DISCORD_USER_ID", "").strip()
 SEEN = os.environ.get("HATCH_SEEN", "data/seen_hatches.json")
@@ -262,6 +271,107 @@ def parse_modal(m):
     return out
 
 
+# ------------------------------------------------------------------ clan mode (HATCH_CLAN)
+# The site's hatch feed can't be searched by clan, but every hatch carries the player's id and the
+# clan page lists every member's id. So: read the newest hatches (the feed reaches back ~30 minutes,
+# the tracker looks every minute) and keep the ones whose player is in the clan.
+BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+              "(KHTML, like Gecko) Chrome/131.0 Safari/537.36")
+
+
+def site_api(query):
+    req = urllib.request.Request(f"{BASE}/api/public.php?{query}", headers={
+        "User-Agent": BROWSER_UA, "Referer": f"{BASE}/hatches", "Accept": "application/json"})
+    for attempt in range(4):  # the site answers 429 "slow down" when asked a lot: wait, then ask again
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or attempt == 3:
+                raise
+            time.sleep(4 * (attempt + 1))
+
+
+def clan_info():
+    """Refresh the clan's member ids (every 20 minutes). The site sometimes returns an empty member
+    list: then the last good one stays in use."""
+    if time.time() - _CLAN["at"] < 1200 and _CLAN["uids"]:
+        return
+    _CLAN["at"] = time.time() - 1140  # on a failure, ask again in about a minute
+    try:
+        hits = site_api("r=clans&q=" + quote(CLAN)).get("list") or []
+        c = next((x for x in hits if x["name"].lower() == CLAN.lower()), None) or \
+            next((x for x in hits if x["tag"].lower() == CLAN.lower()), None)
+        if not c:
+            print("clan not found:", CLAN)
+            return
+        ms = site_api("r=clan&id=" + c["id"]).get("clan", {}).get("members") or []
+        if ms:
+            _CLAN["uids"] = {m["u"] for m in ms}
+            _CLAN["names"] = [m["n"] for m in ms if m.get("n")]
+            _CLAN["at"] = time.time()
+            print(f"clan {c['name']}: {len(ms)} members")
+        else:
+            print("clan found, but the site shows no member list right now")
+    except Exception as e:
+        print("clan lookup failed:", str(e)[:100])
+
+
+def clan_names():
+    clan_info()
+    return list(_CLAN["names"])
+
+
+def feed(q, pet=""):
+    """The site's newest rare hatches for one search (or for the whole clan), newest first."""
+    ex = f"&pet={quote(pet)}" if pet else ""
+    if q.startswith(CLAN_PREFIX):
+        clan_info()
+        lst = site_api(f"r=hatches&limit=60&kind=pets&q={ex}").get("list") or []
+        LAST_RAW["n"] = len(lst)
+        LAST_RAW["oldest"] = min((h.get("at", 0) for h in lst), default=0)
+        return [h for h in lst if h.get("uid") in _CLAN["uids"]]
+    return site_api(f"r=hatches&limit=60&kind=pets&q={quote(q)}{ex}").get("list") or []
+
+
+def clan_row(h):
+    """A hatch record from the API in the same shape as a row read from the page."""
+    pretty = h.get("pretty") or h.get("pet") or "?"
+    return {"key": f"{pretty}#{h.get('serial')}", "name": pretty, "serial": str(h.get("serial")),
+            "acct": h.get("display") or h.get("name") or "", "egg": h.get("source") or "", "ago": "",
+            "extras": [h.get("rarity") or ""], "idx": None, "icon": None}
+
+
+def clan_detail(h):
+    dt = datetime.fromtimestamp(h["at"], ZoneInfo("Europe/Stockholm"))
+    return {"username": h.get("name") or "", "display": h.get("display") or h.get("name") or "",
+            "hatched_from": h.get("source") or "", "when": f"{dt.day} {dt:%b %Y, %H:%M}",
+            "eggs": str(int(h["opened"])) if h.get("opened") else "", "value": ""}
+
+
+def clan_scrape(seen):
+    """(rows, details) for the clan, from the API: no browser needed."""
+    lst = feed(CLAN_PREFIX + CLAN)
+    if PREVIEW and not lst:  # quiet half hour: look back through the members one by one
+        for n in clan_names()[:12]:
+            lst += [h for h in feed(n) if h.get("uid") in _CLAN["uids"]]
+        lst.sort(key=lambda h: -(h.get("at") or 0))
+    rows, details, by_key = [], {}, {}
+    for h in lst:
+        r = clan_row(h)
+        if r["key"] in by_key:
+            continue
+        by_key[r["key"]] = h
+        rows.append(r)
+        API_RECS[(r["name"], r["serial"])] = h
+    if seen is not None or PREVIEW:
+        fresh = preview_rows(rows) if PREVIEW else [r for r in rows if r["key"] not in seen][:MAX_SEND]
+        for r in fresh:
+            details[r["key"]] = clan_detail(by_key[r["key"]])
+    print(f"clan {CLAN}: {len(rows)} recent hatches by members, {len(details)} to announce")
+    return rows, details
+
+
 # ------------------------------------------------------------------ scraping
 def preview_rows(rows):
     """Newest hatch of each different pet name, up to PREVIEW_COUNT."""
@@ -287,6 +397,8 @@ def scrape(seen):
 
 def scrape_one(seen, query):
     """Returns (all_rows, details_for_new) where details is {key: modal_dict}."""
+    if query.startswith(CLAN_PREFIX):
+        return clan_scrape(seen)
     from playwright.sync_api import sync_playwright
     os.makedirs("data", exist_ok=True)
     with sync_playwright() as p:
@@ -480,7 +592,9 @@ def make_cards(rs, details):
         try:
             api = {}
             for q in QUERIES:
-                api.update(card.api_hatches(q))
+                if not q.startswith(CLAN_PREFIX):
+                    api.update(card.api_hatches(q))
+            api.update(API_RECS)
         except Exception as e:
             print("hatch API failed (odds/luck left out):", str(e)[:100])
             api = {}
@@ -559,14 +673,17 @@ def save_seen(keys):
 
 # ------------------------------------------------------------------ main
 def main():
-    if not QUERY or not WEBHOOK:
-        print("HATCH_QUERY and DISCORD_WEBHOOK_URL secrets are required", file=sys.stderr)
+    if not (QUERY or CLAN) or not WEBHOOK:
+        print("HATCH_QUERY (or HATCH_CLAN) and DISCORD_WEBHOOK_URL are required", file=sys.stderr)
         return 2
     seen_list = load_seen()
     seen = set(seen_list) if seen_list is not None else None
     rows, details = scrape(seen)
-    if not rows:
+    if not rows and not CLAN:  # a clan can have a quiet half hour; a player search never should
         print("no hatch rows found - nothing changed", file=sys.stderr)
+        return 1
+    if not rows and PREVIEW:
+        print("no recent hatch by the clan's members found for the preview", file=sys.stderr)
         return 1
     if PREVIEW:  # show how an alert looks using the newest hatch; changes no state
         picks = preview_rows(rows)
