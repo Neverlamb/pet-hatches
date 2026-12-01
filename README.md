@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <b>A tiny robot that watches the <a href="https://petsuniverse.org/hatches">Pets Universe hatch feed</a> for my accounts<br>and pings me on Discord the moment something rare comes out of an egg.</b>
+  <b>A tiny robot that watches the <a href="https://petsuniverse.org/hatches">Pets Universe hatch feed</a> for your accounts<br>and pings you on Discord the moment something rare comes out of an egg.</b>
 </p>
 
 <p align="center">
@@ -20,7 +20,7 @@
 
 | Date | Update |
 |---|---|
-| **27 Nov 2026** | 👥 **A second tracker for a friend** (`friend.yml`): his own searches, his own @ping on every hatch and on his daily recap, separate from yours. `HATCH_QUERY` can now hold several searches split by `\|`, e.g. `NameA\|NameB` |
+| **27 Nov 2026** | 👥 **A second tracker for another person** (`friend.yml`): their own searches, their own @ping on every hatch and on their daily recap, separate from the main one. `HATCH_QUERY` can now hold several searches split by `\|`, e.g. `NameA\|NameB` |
 | **27 Nov 2026** | 🤖 **Want your own?** Send the repo link to any AI chatbot and ask it to set it up: there's now a step-by-step guide written for it |
 | **27 Nov 2026** | 📅 The daily recap now counts **every** hatch of the day, however many there are (it used to stop at the site's newest 60) |
 | **26 Nov 2026** | 🃏 **Picture cards**: every hatch alert and the daily recap are now a designed card instead of plain text |
@@ -137,6 +137,33 @@ You don't need to know how to code. Open any AI chatbot (ChatGPT, Claude, Gemini
 
 The chatbot reads the guide below and walks you through it, one click at a time. It takes about 10 minutes, it's free, and you don't need a PC running: everything runs on GitHub.
 
+### 💬 Or just copy this prompt
+
+Paste the whole block below into any AI chat (ChatGPT, Claude, Gemini…) and **then write what you want** underneath it, for example *"My accounts are Bob123 and BobAlt, ping me with my Discord ID 123456789012345678, daily recap at midnight."* The AI asks for anything missing, then tells you exactly what to click and what to type. It also works later, when you want to change something ("add a second person with their own ping", "track another name").
+
+```text
+You are my setup assistant for a free Discord tracker for the Roblox game Pets Universe: a rare-hatch tracker.
+Repo: https://github.com/sadecebar/pet-hatches (if you can browse, open it and read the section "Setup guide for AI assistants" first).
+
+WHAT IT DOES
+Every minute a GitHub Actions job checks https://petsuniverse.org/hatches for my accounts and posts every rare hatch to a Discord channel as a picture card (the pet, its value, how many exist, the odds, my luck, the account), with an optional @ping. At 00:00 it posts a daily recap card: every hatch per account and the total value of the day. It runs free on GitHub, nothing has to stay open on my phone or PC.
+
+WHAT I NEED FROM YOU
+Help me set up my own copy, step by step. I am not technical and may be on a phone.
+1. Ask me these, ONE question at a time: (a) my search word(s): what I type in the search box on the hatches page so that ONLY my accounts show up (a username, a display name or a shared part); if I need several searches, they are written with a | between them, like NameA|NameB; (b) optional: my Discord user ID if I want an @ping (Discord, Settings, Advanced, turn on Developer Mode, then right-click my name, Copy User ID); (c) optional: whether a second person should get their own tracker with their own search words and their own ping.
+2. Then tell me the secrets to create. Main tracker: HATCH_QUERY (my search words), DISCORD_WEBHOOK_URL, and optionally DISCORD_USER_ID. Second person (optional): FRIEND_HATCH_QUERY and FRIEND_DISCORD_USER_ID (it posts to the same webhook). If I don't want a second person, I must delete the file .github/workflows/friend.yml (and data/seen_hatches_friend.json and data/recap_state_friend.json), otherwise it keeps failing.
+3. Walk me through, one step at a time, waiting for me to say "done": make a free GitHub account; Fork the repo (keep it PUBLIC); in my fork delete data/seen_hatches.json and data/recap_state.json (three dots menu, Delete file, Commit changes) so the tracker doesn't inherit someone else's memory; create a Discord webhook (Channel settings, Integrations, Webhooks, New Webhook, Copy Webhook URL); add the secrets under Settings, Secrets and variables, Actions, New repository secret, with exactly those names; open the Actions tab, enable workflows, then Actions, tracker-runner, Run workflow. Within about 3 minutes Discord should say the tracker is running. To test, run it with "preview" ticked for a sample card, or "recap" ticked for a recap of the last 24 hours.
+
+RULES
+- NEVER ask me to paste my webhook URL into this chat. It is a password; it only goes into the GitHub secret box.
+- Don't tell me to edit any .py file. Everything is set in the workflow file and the secrets.
+- The repo must stay public (free unlimited Actions minutes). Secrets stay private.
+- Use exact button names and keep each step short. If I get an error, ask me to read it to you, then fix it.
+
+MY REQUEST:
+(write here what you want)
+```
+
 ### 📋 Setup guide for AI assistants
 
 *This part is written for the AI chatbot helping someone set up their own copy. If you're a person, you can follow it too.*
@@ -158,7 +185,8 @@ The chatbot reads the guide below and walks you through it, one click at a time.
 **Steps**
 1. **GitHub account:** sign up free at https://github.com if they don't have one.
 2. **Fork:** on this repo's page tap **Fork → Create fork**. Keep it public.
-3. **Remove the original owner's memory** (otherwise the first run gets confused by someone else's hatches): in the fork, open `data/seen_hatches.json` → **⋯ → Delete file → Commit changes**. Do the same for `data/recap_state.json`.
+3. **Remove the memory that came with the fork** (otherwise the first run gets confused by someone else's hatches): in the fork, open `data/seen_hatches.json` → **⋯ → Delete file → Commit changes**. Do the same for `data/recap_state.json`.
+   **Second tracker:** the repo also has `.github/workflows/friend.yml`, a second tracker for another person (secrets `FRIEND_HATCH_QUERY` and `FRIEND_DISCORD_USER_ID`, posting to the same webhook). If the user doesn't want one, delete that file and `data/seen_hatches_friend.json` and `data/recap_state_friend.json`, otherwise it fails every run for lack of a search word.
 4. **Webhook:** create one in the chosen Discord channel (see below) and copy it.
 5. **Secrets** (see below), in the fork:
 
